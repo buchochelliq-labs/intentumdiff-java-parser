@@ -288,6 +288,31 @@ export!(JavaParser);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn compliance_process(source: &str) -> String {
+        JavaParser::process(source.to_string(), "java".to_string(), String::new())
+    }
+
+    fn compliance_detect(filename: &str, content: &str) -> String {
+        JavaParser::detect_language(filename.to_string(), content.to_string())
+    }
+
+    intentumdiff_plugin_sdk::plugin_compliance_tests! {
+        process: compliance_process,
+        detect_fn: compliance_detect,
+        detect_cases: [
+            ("Code.java", "", "java"),
+            ("notes.unrecognised-extension", "", ""),
+        ],
+        grammar_id: "java",
+        language_ids: ["java"],
+        samples: [
+            &JavaParser::example("java".to_string()).old,
+            &JavaParser::example("java".to_string()).new,
+        ],
+        exported_grammar_id: JavaParser::grammar_id,
+        exported_language_ids: JavaParser::language_ids,
+    }
     use crate::exports::intentdiff::plugin::parser::Guest;
     use intentumdiff_plugin_sdk::testing as t;
 
