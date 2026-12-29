@@ -96,6 +96,12 @@ const SEMANTIC_TYPES: &[&str] = &[
     "string_literal",
     "integer_literal",
     "boolean_type",
+    // The other built-in types. They are leaves, so without them `int x` and `long x` had the
+    // same children, and `int[]` disappeared as a whole: nothing in it was semantic.
+    "integral_type",
+    "floating_point_type",
+    "void_type",
+    "array_type",
     // Literals (issue #72): tree-sitter-java's literal kinds are the grammar-specific
     // names below, NOT "integer_literal" — without them `return 99;` prunes the value
     // node and the #70 facts pass can't derive return_kind.
@@ -356,5 +362,56 @@ mod tests {
     fn process_impl_whitespace_returns_valid_json() {
         let out = process_impl("   \n  ");
         t::assert_valid_json(&out, "process(whitespace)");
+    }
+
+    /// Every node as `type:label`, parents first.
+    fn nodes(source: &str) -> Vec<String> {
+        fn walk(node: &serde_json::Value, out: &mut Vec<String>) {
+            let text = |key: &str| node[key].as_str().unwrap_or_default().to_owned();
+            out.push(format!("{}:{}", text("node_type"), text("label")));
+            for child in node["children"].as_array().into_iter().flatten() {
+                walk(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(
+            &serde_json::from_str(&process_impl(source)).unwrap(),
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn built_in_types_are_kept() {
+        let found = nodes("class A { int a; double b; void c(byte d) {} boolean e; }");
+        for expected in [
+            "integral_type:int",
+            "floating_point_type:double",
+            "void_type:void",
+            "integral_type:byte",
+            "boolean_type:boolean",
+        ] {
+            assert!(
+                found.iter().any(|n| n == expected),
+                "{expected} in {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_array_of_a_built_in_type_is_kept_wherever_it_is_written() {
+        for source in [
+            "class A { int[] a; }",
+            "class A { int[] a() { return null; } }",
+            "class A { void a(int[] b) {} }",
+            "class A { List<int[]> a; }",
+        ] {
+            let found = nodes(source);
+            let at = found
+                .iter()
+                .position(|n| n.starts_with("array_type:"))
+                .unwrap_or_else(|| panic!("no array in {source}: {found:?}"));
+            assert_eq!(found[at + 1], "integral_type:int", "{source}");
+        }
     }
 }
